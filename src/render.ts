@@ -202,14 +202,16 @@ function renderSessionBar(settings: StatuslineSettings, provider: string | undef
       ? renderBar(used, display.width, barStyleFactory(settings, used, theme, DEFAULT_STOPS), DEFAULT_STOPS, display.showPercent)
       : blockBar(used, settings, theme, display.width, display.showPercent);
   const reset = display.showReset && window.resetAt !== undefined ? paint("dim", ` ↻ ${formatReset(window.resetAt, display.resetFormat, now)}`) : "";
-  const pace = deriveRateLimitPace(window, now);
+  // Pace and daily usage only say something useful for multi-day windows (e.g. weekly, not 5h).
+  const multiDay = window.durationMs === undefined || window.durationMs >= 86_400_000;
+  const pace = multiDay ? deriveRateLimitPace(window, now) : undefined;
   const paceText = pace
     ? ` ${paint(
       pace.relation === "over" ? "warning" : pace.relation === "under" ? "success" : "muted",
       `≈${pace.relation === "on-pace" ? pace.percentagePoints.toFixed(1) : Math.round(pace.percentagePoints)}pp ${pace.relation === "on-pace" ? "on pace" : pace.relation}`,
     )}`
     : "";
-  const dailyPercentagePoints = window.dailyUsed === undefined ? undefined : window.dailyUsed * 100;
+  const dailyPercentagePoints = !multiDay || window.dailyUsed === undefined ? undefined : window.dailyUsed * 100;
   const dailyText = dailyPercentagePoints !== undefined && Number.isFinite(dailyPercentagePoints) && dailyPercentagePoints >= 0
     ? ` ${paint("muted", `≈${dailyPercentagePoints < 1 ? dailyPercentagePoints.toFixed(1) : Math.round(dailyPercentagePoints)}pp today`)}`
     : "";

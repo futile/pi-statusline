@@ -34,9 +34,12 @@ export function deriveRateLimitPace(window: RateLimitWindow, now: number): RateL
   };
 }
 
+const FIVE_HOURS_MS = 18_000_000;
+const SEVEN_DAYS_MS = 604_800_000;
+
 const ANTHROPIC_WINDOWS = [
-  ["five-hour", "5h", "anthropic-ratelimit-unified-5h-utilization"],
-  ["seven-day", "wk", "anthropic-ratelimit-unified-7d-utilization"],
+  ["five-hour", "5h", "anthropic-ratelimit-unified-5h-utilization", FIVE_HOURS_MS],
+  ["seven-day", "wk", "anthropic-ratelimit-unified-7d-utilization", SEVEN_DAYS_MS],
 ] as const;
 
 function numberInRange(value: string | undefined, max: number): number | undefined {
@@ -64,13 +67,13 @@ export function parseAnthropicUsage(payload: unknown): RateLimits {
   if (!payload || typeof payload !== "object") return [];
   const usage = payload as Record<string, unknown>;
 
-  return ([["five-hour", "5h", usage.five_hour], ["seven-day", "wk", usage.seven_day]] as const).flatMap(([key, label, value]) => {
+  return ([["five-hour", "5h", usage.five_hour, FIVE_HOURS_MS], ["seven-day", "wk", usage.seven_day, SEVEN_DAYS_MS]] as const).flatMap(([key, label, value, durationMs]) => {
     if (!value || typeof value !== "object") return [];
     const window = value as Record<string, unknown>;
     const utilization = window.utilization;
     if (typeof utilization !== "number" || !Number.isFinite(utilization) || utilization < 0 || utilization > 100) return [];
     const resetAt = reset(typeof window.resets_at === "string" || typeof window.resets_at === "number" ? window.resets_at : undefined);
-    return [{ key, label, used: utilization / 100, ...(resetAt === undefined ? {} : { resetAt }) }];
+    return [{ key, label, used: utilization / 100, durationMs, ...(resetAt === undefined ? {} : { resetAt }) }];
   });
 }
 
@@ -156,10 +159,10 @@ export function parseRateLimits(headers: Record<string, string>): RateLimits {
   const normalized = Object.fromEntries(
     Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
   );
-  const limits: RateLimits = ANTHROPIC_WINDOWS.flatMap(([key, label, header]) => {
+  const limits: RateLimits = ANTHROPIC_WINDOWS.flatMap(([key, label, header, durationMs]) => {
     const used = numberInRange(normalized[header], 1);
     const resetAt = reset(normalized[header.replace("utilization", "reset")]);
-    return used === undefined ? [] : [{ key, label, used, ...(resetAt === undefined ? {} : { resetAt }) }];
+    return used === undefined ? [] : [{ key, label, used, durationMs, ...(resetAt === undefined ? {} : { resetAt }) }];
   });
 
   for (const name of ["primary", "secondary"] as const) {

@@ -11,8 +11,8 @@ const fixture = {
 
 test("parses Anthropic unified windows", () => {
   assert.deepEqual(parseRateLimits(fixture), [
-    { key: "five-hour", label: "5h", used: 0.23, resetAt: Date.parse("2026-07-15T18:00:00Z") },
-    { key: "seven-day", label: "wk", used: 0.41, resetAt: 1_784_246_400_000 },
+    { key: "five-hour", label: "5h", used: 0.23, durationMs: 18_000_000, resetAt: Date.parse("2026-07-15T18:00:00Z") },
+    { key: "seven-day", label: "wk", used: 0.41, durationMs: 604_800_000, resetAt: 1_784_246_400_000 },
   ]);
 });
 
@@ -21,8 +21,8 @@ test("parses Anthropic OAuth usage", () => {
     five_hour: { utilization: 23, resets_at: "2026-07-15T18:00:00Z" },
     seven_day: { utilization: 41, resets_at: 1_784_246_400 },
   }), [
-    { key: "five-hour", label: "5h", used: 0.23, resetAt: Date.parse("2026-07-15T18:00:00Z") },
-    { key: "seven-day", label: "wk", used: 0.41, resetAt: 1_784_246_400_000 },
+    { key: "five-hour", label: "5h", used: 0.23, durationMs: 18_000_000, resetAt: Date.parse("2026-07-15T18:00:00Z") },
+    { key: "seven-day", label: "wk", used: 0.41, durationMs: 604_800_000, resetAt: 1_784_246_400_000 },
   ]);
 });
 
@@ -137,9 +137,9 @@ test("hides absent, unrecognized, or invalid windows without hiding valid siblin
   assert.deepEqual(parseRateLimits({}), []);
   assert.deepEqual(parseRateLimits({ "x-ratelimit-5h": "0.2" }), []);
   assert.deepEqual(parseRateLimits({ "anthropic-ratelimit-unified-5h-utilization": "0.2" }), [
-    { key: "five-hour", label: "5h", used: 0.2 },
+    { key: "five-hour", label: "5h", used: 0.2, durationMs: 18_000_000 },
   ]);
   assert.deepEqual(parseRateLimits({ ...fixture, "anthropic-ratelimit-unified-7d-utilization": "unknown" }), [
-    { key: "five-hour", label: "5h", used: 0.23, resetAt: Date.parse("2026-07-15T18:00:00Z") },
+    { key: "five-hour", label: "5h", used: 0.23, durationMs: 18_000_000, resetAt: Date.parse("2026-07-15T18:00:00Z") },
   ]);
 });

@@ -65,7 +65,7 @@ test("renderProviderRows: honors per-window showBar / showReset / label", () => 
 
 test("renderProviderRows: shows explicit over, under, and measured on-pace text", () => {
   const now = 1_000_000;
-  const durationMs = 100_000;
+  const durationMs = 604_800_000;
   const window = (label: string, used: number): RateLimitWindow => ({
     label,
     used,
@@ -91,6 +91,21 @@ test("renderProviderRows: shows approximate operational-day usage without a star
 
   assert.ok(line!.includes("≈0.6pp today"), line);
   assert.equal(line!.includes("since"), false, line);
+});
+
+test("renderProviderRows: hides pace and daily usage on sub-day windows", () => {
+  const now = 1_000_000;
+  const [line] = renderProviderRows(DEFAULT_STATUSLINE_SETTINGS, [{
+    provider: "anthropic",
+    windows: [
+      { ...fiveHour, used: 0.9, durationMs: 18_000_000, resetAt: now + 9_000_000, dailyUsed: 0.3 },
+      { ...weekly, used: 0.9, durationMs: 604_800_000, resetAt: now + 302_400_000, dailyUsed: 0.2 },
+    ],
+  }], undefined, now);
+
+  assert.equal(line!.match(/pp over/g)?.length, 1, line);
+  assert.equal(line!.match(/pp today/g)?.length, 1, line);
+  assert.ok(line!.indexOf("pp over") > line!.indexOf("wk"), line);
 });
 
 test("renderProviderRows: placeholder renders when a provider has no windows yet", () => {

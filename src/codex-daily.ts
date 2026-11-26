@@ -103,8 +103,8 @@ export class CodexDailyUsage {
   private account: string | undefined;
   private state: AccountState | undefined;
 
-  constructor(dir = CODEX_QUOTA_HISTORY_DIR, now = () => Date.now()) {
-    this.file = join(dir, FILE);
+  constructor(dir = CODEX_QUOTA_HISTORY_DIR, now = () => Date.now(), file = FILE) {
+    this.file = join(dir, file);
     this.now = now;
   }
 

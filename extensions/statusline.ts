@@ -46,7 +46,22 @@ export default function statusline(
       ? CODEX_QUOTA_HISTORY_DIR
       : join(dirname(settingsPath), "quota-history"),
   ),
+  anthropicDailyUsage = new CodexDailyUsage(
+    settingsPath === DEFAULT_STATUSLINE_CONFIG_PATH
+      ? CODEX_QUOTA_HISTORY_DIR
+      : join(dirname(settingsPath), "quota-history"),
+    undefined,
+    "anthropic.json",
+  ),
 ) {
+  // shortcut: the Anthropic OAuth token carries no account id, so daily usage assumes one account;
+  // key it by the /api/oauth/profile account uuid if switching Anthropic accounts becomes common.
+  const ANTHROPIC_DAILY_ACCOUNT = "default";
+  anthropicDailyUsage.selectAccount(ANTHROPIC_DAILY_ACCOUNT);
+  const decorateDaily = (provider: string | undefined, windows: RateLimits) =>
+    provider === "openai-codex" ? codexDailyUsage.decorate(windows)
+      : provider === "anthropic" ? anthropicDailyUsage.decorate(windows)
+        : windows;
   let settings: StatuslineSettings = loadRuntimeSettings(settingsPath);
   let meter = new TurnMeter();
   let limits: RateLimits = [];
@@ -250,7 +265,7 @@ export default function statusline(
       // instead of re-hammering the endpoint each refresh (Anthropic's retry-after: 0 is useless).
       if (response.status === 429) throw new RateLimitedError();
       if (!response.ok) return [];
-      return parseAnthropicUsage(await response.json());
+      return anthropicDailyUsage.observe(ANTHROPIC_DAILY_ACCOUNT, parseAnthropicUsage(await response.json()));
     } catch (error) {
       // Best effort: unavailable account usage falls back to response headers — but let the 429
       // signal through so the cache can apply its shared backoff.
@@ -444,7 +459,7 @@ export default function statusline(
             const health = providerRefresh?.get(p);
             if (health?.state === "fresh") return [{
               provider: p,
-              windows: p === "openai-codex" ? codexDailyUsage.decorate(health.usage.limits) : health.usage.limits,
+              windows: decorateDaily(p, health.usage.limits),
             }];
             // Before a subscription provider's usage loads, anthropic+OAuth earns a placeholder row.
             if (p === "anthropic") {
@@ -479,7 +494,7 @@ export default function statusline(
             meter: { ...snapshot, activeMs: snapshot.activeMs + meter.liveActiveMs() },
             lastContextChars,
             totals,
-            sessionWindows: provider === "openai-codex" ? codexDailyUsage.decorate(limits) : limits,
+            sessionWindows: decorateDaily(provider, limits),
             activeProviderHasRow,
             sessionPlaceholder,
           }, contentWidth, theme);
@@ -520,9 +535,7 @@ export default function statusline(
       const snapshot = providerRefresh?.get(descriptor.id);
       if (snapshot?.state === "fresh") {
         health[descriptor.id] = { state: "fresh" };
-        windows[descriptor.id] = descriptor.id === "openai-codex"
-          ? codexDailyUsage.decorate(snapshot.usage.limits)
-          : snapshot.usage.limits;
+        windows[descriptor.id] = decorateDaily(descriptor.id, snapshot.usage.limits);
       } else if (snapshot) {
         health[descriptor.id] = { state: "unknown" };
       }

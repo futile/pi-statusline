@@ -1049,7 +1049,7 @@ test("tracks every selected provider's usage simultaneously, not just the active
       }), { status: 200 });
     }
     return new Response(JSON.stringify({
-      rate_limit: { primary_window: { used_percent: 30, limit_window_seconds: 3_600, reset_at: Math.floor(Date.now() / 1_000) + 3_600 } },
+      rate_limit: { primary_window: { used_percent: 30, limit_window_seconds: 604_800, reset_at: Math.floor(Date.now() / 1_000) + 3_600 } },
     }), { status: 200 });
   }) as typeof fetch;
   try {
@@ -1096,6 +1096,8 @@ test("tracks every selected provider's usage simultaneously, not just the active
     assert.ok(lines.some((line) => line.includes("anthropic") && line.includes("5h")), `expected an anthropic row despite Codex being active, got: ${JSON.stringify(lines)}`);
     assert.ok(lines.some((line) => line.includes("openai-codex") && line.includes("≈0.0pp today")), `expected tracked daily Codex usage, got: ${JSON.stringify(lines)}`);
     assert.equal(existsSync(join(cacheRoot, "quota-history", "openai-codex.json")), true);
+    assert.ok(lines.some((line) => line.includes("anthropic") && /wk .*pp today/.test(line) && !/5h .*pp today.* wk/.test(line)), `expected tracked daily Anthropic weekly usage only, got: ${JSON.stringify(lines)}`);
+    assert.equal(existsSync(join(cacheRoot, "quota-history", "anthropic.json")), true);
   } finally {
     footer?.dispose?.();
     globalThis.fetch = originalFetch;
