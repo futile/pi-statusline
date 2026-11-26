@@ -402,7 +402,7 @@ export default function statusline(
 
   // Sum token usage across the session's assistant messages. "input" folds cached and
   // cache-write tokens into the prompt total; cost.total already reflects the cache discount.
-  const sessionTotals = (ctx: ExtensionContext): { input: number; output: number; cost: number } => {
+  const sumSessionTotals = (ctx: ExtensionContext): { input: number; output: number; cost: number } => {
     let input = 0, output = 0, cost = 0;
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type === "message" && entry.message.role === "assistant") {
@@ -414,6 +414,26 @@ export default function statusline(
     }
     return { input, output, cost };
   };
+
+  // Footer renders run on every keypress, scroll and tick, but these walk the whole session
+  // (tens of ms at 15k+ entries, earendil-works/pi#9807): recompute only when it or the model changes.
+  const memoBySession = <T>(compute: (ctx: ExtensionContext) => T) => {
+    let key: unknown[] | undefined;
+    let value: T;
+    return (ctx: ExtensionContext): T => {
+      const sm = ctx.sessionManager as ExtensionContext["sessionManager"] & { getEntryCount?: () => number };
+      // Without a leaf id nothing reveals a session change, so never cache.
+      if (typeof sm.getLeafId !== "function") return compute(ctx);
+      const next = [ctx, sm.getSessionId?.(), sm.getLeafId(), sm.getEntryCount?.(), ctx.model];
+      if (!key || next.some((part, index) => part !== key![index])) {
+        value = compute(ctx);
+        key = next;
+      }
+      return value;
+    };
+  };
+  const sessionTotals = memoBySession(sumSessionTotals);
+  const contextUsage = memoBySession((ctx) => ctx.getContextUsage());
 
   const installFooter = (ctx: ExtensionContext, epoch = sessionEpoch) => {
     if (!isCurrentSession(epoch)) return;
@@ -482,7 +502,7 @@ export default function statusline(
             cwd: ctx.cwd,
             model: ctx.model,
             thinkingLevel: pi.getThinkingLevel(),
-            contextUsage: ctx.getContextUsage(),
+            contextUsage: contextUsage(ctx),
             extensionStatuses: liveExtensionStatuses,
             gitBranch: (liveGitBranch = typeof gitStatus === "object" && gitStatus.branch !== undefined
               ? gitStatus.branch
@@ -598,7 +618,7 @@ export default function statusline(
           model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, reasoning: ctx.model.reasoning, baseUrl: ctx.model.baseUrl } : undefined,
           activeProvider: ctx.model?.provider,
           thinkingLevel: pi.getThinkingLevel(),
-          contextUsage: ctx.getContextUsage() ?? undefined,
+          contextUsage: contextUsage(ctx) ?? undefined,
           extensionStatuses: liveExtensionStatuses,
           throughput: { inputRate: snapshot.avgInputRate, outputRate: snapshot.avgOutputRate },
           sessionWindows: limits,

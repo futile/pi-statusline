@@ -1382,3 +1382,55 @@ test("Providers screen via command handler lists all discovered providers", asyn
   // No row should contain the term "catalog-only" or come from outside getAvailable().
   assert.equal(lines.some((line) => line.includes("catalog-only")), false, "catalog-only providers must not appear");
 });
+
+test("recomputes session-wide footer inputs only when the session changes", async () => {
+  const handlers = new Map<string, (...args: any[]) => unknown>();
+  let footer: { dispose?: () => void; render: (width: number) => string[] } | undefined;
+  let leafId = "a";
+  let usageCalls = 0;
+  let branchWalks = 0;
+  const pi = {
+    on: (event: string, handler: (...args: any[]) => unknown) => handlers.set(event, handler),
+    registerCommand: () => {},
+    getThinkingLevel: () => "off",
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }),
+  } as never;
+  const ctx = {
+    cwd: process.cwd(),
+    // A local endpoint is API billing, so idle renders also show the branch-wide token totals.
+    model: { id: "local", provider: "ollama", baseUrl: "http://localhost:11434/v1" },
+    modelRegistry: { isUsingOAuth: () => false },
+    getContextUsage: () => ({ tokens: 1_000, percent: ++usageCalls, contextWindow: 100_000 }),
+    hasPendingMessages: () => false,
+    sessionManager: {
+      getSessionId: () => "session",
+      getLeafId: () => leafId,
+      getBranch: () => {
+        branchWalks++;
+        return [];
+      },
+    },
+    ui: {
+      setFooter: (factory: any) => {
+        footer = factory?.(
+          { requestRender: () => {} },
+          { fg: (_: string, text: string) => text, getColorMode: () => "16", getFgAnsi: () => "" },
+          { getGitBranch: () => null, getAvailableProviderCount: () => 1, onBranchChange: () => () => {} },
+        );
+      },
+      notify: () => {},
+    },
+  } as never;
+
+  statusline(pi, testCache(), join(cacheRoot, "session-memo.json"));
+  await handlers.get("session_start")!({}, ctx);
+  const walksBefore = branchWalks;
+  for (let i = 0; i < 3; i++) assert.ok(footer!.render(500)[0]!.includes("1.0%/100K"));
+  assert.equal(usageCalls, 1);
+  assert.ok(branchWalks - walksBefore <= 1, `idle renders must not rewalk the branch (${branchWalks - walksBefore})`);
+
+  leafId = "b";
+  assert.ok(footer!.render(500)[0]!.includes("2.0%/100K"), "a new leaf must refresh context usage");
+  assert.equal(usageCalls, 2);
+  footer?.dispose?.();
+});
