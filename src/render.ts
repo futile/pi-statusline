@@ -1,4 +1,4 @@
-import { renderBar, DEFAULT_STOPS, type BarStyle, type ColorStops } from "./bar.ts";
+import { renderBar, DEFAULT_STOPS, type BarShare, type BarStyle, type ColorStops } from "./bar.ts";
 import { composeSegments, createSegments, SEGMENT_ORDER } from "./segments.ts";
 import {
   billingMode,
@@ -140,11 +140,16 @@ function barStyleFactory(settings: StatuslineSettings, used: number, theme: Rend
   };
 }
 
-function blockBar(used: number, settings: StatuslineSettings, theme: RenderTheme | undefined, width: number, showPercent: boolean): string {
+function blockBar(used: number, settings: StatuslineSettings, theme: RenderTheme | undefined, width: number, showPercent: boolean, share?: BarShare): string {
   const w = Math.max(2, Math.floor(Number.isFinite(width) ? width : 12));
   const filled = Math.round(used * w);
+  const shared = share ? Math.min(filled, Math.round(Math.min(1, Math.max(0, share.fraction)) * w)) : 0;
   const paint = (r: ThemeColor, text: string) => (theme?.fg ? theme.fg(r, text) : text);
-  const bar = paint(barRole(settings, used), `${settings.bars.capLeft || "["}${(settings.bars.fill || "█").repeat(filled)}${(settings.bars.empty || "░").repeat(w - filled)}${settings.bars.capRight || "]"}`);
+  const fill = settings.bars.fill || "█";
+  const bar = shared
+    ? paint(barRole(settings, used), settings.bars.capLeft || "[") + share!.paint(fill.repeat(shared))
+      + paint(barRole(settings, used), `${fill.repeat(filled - shared)}${(settings.bars.empty || "░").repeat(w - filled)}${settings.bars.capRight || "]"}`)
+    : paint(barRole(settings, used), `${settings.bars.capLeft || "["}${fill.repeat(filled)}${(settings.bars.empty || "░").repeat(w - filled)}${settings.bars.capRight || "]"}`);
   return showPercent ? `${bar} ${Math.round(used * 100)}%` : bar;
 }
 
@@ -197,10 +202,18 @@ function renderSessionBar(settings: StatuslineSettings, provider: string | undef
   const paint = (r: ThemeColor, text: string) => (theme?.fg ? theme.fg(r, text) : text);
   const display = resolveWindowDisplay(settings, provider, window);
   const used = Math.max(0, Math.min(1, window.used));
+  // Fixed purple stands out against the green→red truecolor usage stops; themes pick their own otherwise.
+  const sharePaint = (text: string) => settings.bars.truecolor && theme?.getColorMode?.() === "truecolor"
+    ? `\x1b[38;2;185;130;255m${text}\x1b[39m`
+    : paint("thinkingHigh", text);
+  const share = window.share ? { fraction: window.share.used, paint: sharePaint } : undefined;
   const bar = !display.showBar ? ""
     : isLineBarStyle(settings.bars.style)
-      ? renderBar(used, display.width, barStyleFactory(settings, used, theme, DEFAULT_STOPS), DEFAULT_STOPS, display.showPercent)
-      : blockBar(used, settings, theme, display.width, display.showPercent);
+      ? renderBar(used, display.width, barStyleFactory(settings, used, theme, DEFAULT_STOPS), DEFAULT_STOPS, display.showPercent, share)
+      : blockBar(used, settings, theme, display.width, display.showPercent, share);
+  const shareText = window.share
+    ? ` ${sharePaint(`${window.share.label}${Math.round(window.share.used * 100)}/${Math.round(window.share.allowance * 100)}`)}`
+    : "";
   const reset = display.showReset && window.resetAt !== undefined ? paint("dim", ` ↻ ${formatReset(window.resetAt, display.resetFormat, now)}`) : "";
   // Pace and daily usage only say something useful for multi-day windows (e.g. weekly, not 5h).
   const multiDay = window.durationMs === undefined || window.durationMs >= 86_400_000;
@@ -215,7 +228,7 @@ function renderSessionBar(settings: StatuslineSettings, provider: string | undef
   const dailyText = dailyPercentagePoints !== undefined && Number.isFinite(dailyPercentagePoints) && dailyPercentagePoints >= 0
     ? ` ${paint("muted", `≈${dailyPercentagePoints < 1 ? dailyPercentagePoints.toFixed(1) : Math.round(dailyPercentagePoints)}pp today`)}`
     : "";
-  return `${paint("muted", `${display.label} `)}${bar}${reset}${paceText}${dailyText}`;
+  return `${paint("muted", `${display.label} `)}${bar}${shareText}${reset}${paceText}${dailyText}`;
 }
 
 /** One provider's data for a tracking row (caller pre-filters order/enabled/health). */

@@ -37,3 +37,11 @@ test("holds neon green, then blends through orange into blood red", () => {
   assert.deepEqual(usageColor(0.925, stops), [192, 192, 192]);
   assert.deepEqual(usageColor(5, stops), [255, 255, 255]);
 });
+
+test("paints the leading share of the fill in its own color, capped at the fill", () => {
+  const share = (fraction: number) => ({ fraction, paint: (text: string) => `<F>${text}</>` });
+  assert.equal(renderBar(0.75, 4, style, stops, true, share(0.25)), "<F>╺</><77,77,77>━━</><->╴</> 75%");
+  assert.equal(renderBar(1, 4, style, stops, false, share(1)), "<F>╺━━╸</>");
+  assert.equal(renderBar(0.25, 4, style, stops, false, share(0.9)), "<F>╺</><->──╴</>");
+  assert.equal(renderBar(0.5, 4, style, stops, false, share(0)), "<0,0,0>╺━</><->─╴</>");
+});

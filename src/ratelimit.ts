@@ -7,6 +7,14 @@ export interface RateLimitWindow {
   durationMs?: number;
   /** Approximate consumed fraction since the local operational-day boundary. */
   dailyUsed?: number;
+  /** Model-scoped sub-limit inside this window (e.g. Fable), as fractions of this window. */
+  share?: RateLimitShare;
+}
+
+export interface RateLimitShare {
+  label: string;
+  used: number;
+  allowance: number;
 }
 
 export type RateLimits = RateLimitWindow[];
@@ -63,9 +71,40 @@ function durationLabel(minutes: number): string {
   return `${minutes}m`;
 }
 
+function fraction(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value / 100 : undefined;
+}
+
+// Undocumented fields: `weekly_scoped_shares[].limit_index` points into `limits[]`, whose
+// weekly_scoped entry names the model (e.g. Fable, capped at a share of the weekly allowance).
+// shortcut: only the first model-scoped share is shown; render a list if Anthropic adds more.
+function parseAnthropicShare(usage: Record<string, unknown>): RateLimitShare | undefined {
+  const { limits, weekly_scoped_shares: shares } = usage;
+  if (!Array.isArray(limits) || !Array.isArray(shares)) return undefined;
+  for (const share of shares) {
+    if (!share || typeof share !== "object") continue;
+    const { limit_index: index, used_percent_of_weekly: rawUsed, allowance_percent_of_weekly: rawAllowance } = share as Record<string, unknown>;
+    const limit = typeof index === "number" ? limits[index] as { kind?: unknown; scope?: { model?: { display_name?: unknown } } } | undefined : undefined;
+    const name = limit?.kind === "weekly_scoped" ? limit.scope?.model?.display_name : undefined;
+    const used = fraction(rawUsed), allowance = fraction(rawAllowance);
+    if (typeof name === "string" && name.trim() && used !== undefined && allowance) {
+      return { label: name.trim()[0]!.toUpperCase(), used, allowance };
+    }
+  }
+  return undefined;
+}
+
+function parseStoredShare(value: unknown): RateLimitShare | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { label, used, allowance } = value as Record<string, unknown>;
+  const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
+  return typeof label === "string" && label && valid(used) && valid(allowance) && allowance > 0 ? { label, used, allowance } : undefined;
+}
+
 export function parseAnthropicUsage(payload: unknown): RateLimits {
   if (!payload || typeof payload !== "object") return [];
   const usage = payload as Record<string, unknown>;
+  const share = parseAnthropicShare(usage);
 
   return ([["five-hour", "5h", usage.five_hour, FIVE_HOURS_MS], ["seven-day", "wk", usage.seven_day, SEVEN_DAYS_MS]] as const).flatMap(([key, label, value, durationMs]) => {
     if (!value || typeof value !== "object") return [];
@@ -73,7 +112,11 @@ export function parseAnthropicUsage(payload: unknown): RateLimits {
     const utilization = window.utilization;
     if (typeof utilization !== "number" || !Number.isFinite(utilization) || utilization < 0 || utilization > 100) return [];
     const resetAt = reset(typeof window.resets_at === "string" || typeof window.resets_at === "number" ? window.resets_at : undefined);
-    return [{ key, label, used: utilization / 100, durationMs, ...(resetAt === undefined ? {} : { resetAt }) }];
+    return [{
+      key, label, used: utilization / 100, durationMs,
+      ...(resetAt === undefined ? {} : { resetAt }),
+      ...(key === "seven-day" && share ? { share } : {}),
+    }];
   });
 }
 
@@ -140,10 +183,11 @@ export function parseStoredRateLimits(value: unknown): RateLimits {
   if (!Array.isArray(value)) return [];
   return value.flatMap((window) => {
     if (!window || typeof window !== "object") return [];
-    const { key, label, used, resetAt, durationMs } = window as Record<string, unknown>;
+    const { key, label, used, resetAt, durationMs, share } = window as Record<string, unknown>;
     if (key !== undefined && (typeof key !== "string" || !key.trim())) return [];
     if (typeof label !== "string" || !label || typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 1) return [];
     const parsedResetAt = reset(typeof resetAt === "number" ? resetAt : undefined);
+    const parsedShare = parseStoredShare(share);
     const parsedDurationMs = typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs > 0 ? durationMs : undefined;
     return [{
       ...(typeof key === "string" ? { key } : {}),
@@ -151,6 +195,7 @@ export function parseStoredRateLimits(value: unknown): RateLimits {
       used,
       ...(parsedResetAt === undefined ? {} : { resetAt: parsedResetAt }),
       ...(parsedDurationMs === undefined ? {} : { durationMs: parsedDurationMs }),
+      ...(parsedShare === undefined ? {} : { share: parsedShare }),
     }];
   });
 }

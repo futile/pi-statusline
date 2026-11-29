@@ -26,6 +26,36 @@ test("parses Anthropic OAuth usage", () => {
   ]);
 });
 
+test("attaches the model-scoped weekly share to the Anthropic weekly window", () => {
+  const usage = {
+    five_hour: { utilization: 83, resets_at: null },
+    seven_day: { utilization: 86, resets_at: null },
+    limits: [
+      { kind: "session", percent: 83 },
+      { kind: "weekly_all", percent: 86 },
+      { kind: "weekly_scoped", percent: 86, scope: { model: { id: null, display_name: "Fable" } } },
+    ],
+    weekly_scoped_shares: [{ limit_index: 2, used_percent_of_weekly: 43, allowance_percent_of_weekly: 50 }],
+  };
+  const share = { label: "F", used: 0.43, allowance: 0.5 };
+  assert.deepEqual(parseAnthropicUsage(usage), [
+    { key: "five-hour", label: "5h", used: 0.83, durationMs: 18_000_000 },
+    { key: "seven-day", label: "wk", used: 0.86, durationMs: 604_800_000, share },
+  ]);
+  assert.deepEqual(parseStoredRateLimits(parseAnthropicUsage(usage))[1]?.share, share);
+  // Unknown shapes drop only the share, never the windows.
+  for (const broken of [
+    { weekly_scoped_shares: [{ limit_index: 1, used_percent_of_weekly: 43, allowance_percent_of_weekly: 50 }] },
+    { weekly_scoped_shares: [{ limit_index: 2, used_percent_of_weekly: 43, allowance_percent_of_weekly: 0 }] },
+    { weekly_scoped_shares: null },
+    { limits: null },
+  ]) {
+    const windows = parseAnthropicUsage({ ...usage, ...broken });
+    assert.equal(windows.length, 2);
+    assert.equal(windows[1]!.share, undefined);
+  }
+});
+
 test("parses only the Codex windows actually reported", () => {
   assert.deepEqual(parseRateLimits({
     "X-Codex-Primary-Used-Percent": "23",

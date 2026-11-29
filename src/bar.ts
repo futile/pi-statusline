@@ -23,16 +23,22 @@ export function usageColor(fraction: number, stops: ColorStops = DEFAULT_STOPS):
   return mix(stops[1], stops[2], (value - 0.85) / 0.15);
 }
 
-export function renderBar(fraction: number, width: number, style: BarStyle, stops: ColorStops = DEFAULT_STOPS, showPercent = true): string {
+/** Leading part of the fill drawn in its own color (e.g. one model's share of a weekly quota). */
+export interface BarShare {
+  fraction: number;
+  paint: (text: string) => string;
+}
+
+export function renderBar(fraction: number, width: number, style: BarStyle, stops: ColorStops = DEFAULT_STOPS, showPercent = true, share?: BarShare): string {
   const value = Math.min(1, Math.max(0, fraction));
   const length = Math.max(2, Math.floor(width));
   const filled = Math.round(value * length);
-  const line = filled === 0
-    ? style.track(`╶${"─".repeat(length - 2)}╴`)
-    : filled === length
-      ? style.fill(`╺${"━".repeat(length - 2)}╸`, usageColor(value, stops))
-      : style.fill(`╺${"━".repeat(filled - 1)}`, usageColor(value, stops))
-        + style.track(`${"─".repeat(length - filled - 1)}╴`);
+  const fill = filled === 0 ? "" : filled === length ? `╺${"━".repeat(length - 2)}╸` : `╺${"━".repeat(filled - 1)}`;
+  const track = filled === 0 ? `╶${"─".repeat(length - 2)}╴` : filled === length ? "" : `${"─".repeat(length - filled - 1)}╴`;
+  const shared = share ? Math.min(filled, Math.round(Math.min(1, Math.max(0, share.fraction)) * length)) : 0;
+  const line = (shared ? share!.paint(fill.slice(0, shared)) : "")
+    + (fill.length > shared ? style.fill(fill.slice(shared), usageColor(value, stops)) : "")
+    + (track ? style.track(track) : "");
 
   return showPercent ? `${line} ${Math.round(value * 100)}%` : line;
 }

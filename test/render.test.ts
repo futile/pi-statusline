@@ -386,3 +386,11 @@ test("configured separator spacing and narrow drop priority affect the line", ()
   assert.equal(narrow.includes("20.0%"), false, narrow);
   assert.ok(narrow.includes("project") || narrow.includes("claude"), narrow);
 });
+
+test("renderProviderRows: shows a model-scoped share inside the weekly window", () => {
+  const [line] = renderProviderRows(DEFAULT_STATUSLINE_SETTINGS, [{
+    provider: "anthropic",
+    windows: [{ key: "seven-day", label: "wk", used: 0.86, share: { label: "F", used: 0.43, allowance: 0.5 } }],
+  }], undefined, 0);
+  assert.match(line!, /wk .*86% F43\/50/);
+});
